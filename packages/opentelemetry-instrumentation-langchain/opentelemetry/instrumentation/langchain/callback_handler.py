@@ -612,7 +612,9 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
         )
 
         if kind == TraceloopSpanKindValues.WORKFLOW:
-            workflow_name = name
+            # Inside a Traceloop @workflow/@task, keep the decorator's values.
+            workflow_name = self.get_workflow_name(None) or name
+            entity_path = self.get_entity_path(None)
         else:
             workflow_name = self.get_workflow_name(parent_run_id)
             entity_path = self.get_entity_path(parent_run_id)
@@ -627,6 +629,8 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
             entity_path,
             metadata,
         )
+        if kind == TraceloopSpanKindValues.WORKFLOW:
+            self.spans[run_id].is_workflow_root = True
         if not should_emit_events() and should_send_prompts():
             span.set_attribute(
                 SpanAttributes.TRACELOOP_ENTITY_INPUT,
@@ -1070,7 +1074,7 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
         parent_span = self.get_parent_span(parent_run_id)
 
         if parent_span is None:
-            return ""
+            return context_api.get_value("workflow_name") or ""
 
         return parent_span.workflow_name
 
@@ -1079,12 +1083,12 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
         parent_span = self.get_parent_span(parent_run_id)
 
         if parent_span is None:
-            return ""
-        elif (
+            return context_api.get_value("entity_path") or ""
+        elif parent_span.is_workflow_root or (
             parent_span.entity_path == ""
             and parent_span.entity_name == parent_span.workflow_name
         ):
-            return ""
+            return parent_span.entity_path
         elif parent_span.entity_path == "":
             return f"{parent_span.entity_name}"
         else:
